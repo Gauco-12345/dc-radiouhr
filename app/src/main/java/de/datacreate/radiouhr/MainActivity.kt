@@ -2432,7 +2432,8 @@ class MainActivity : ScaledActivity() {
                 true
             }
         }
-        d.showFit()
+        d.show()
+        fitDialog(d)
     }
 
     // ================================================================ Kategorien
