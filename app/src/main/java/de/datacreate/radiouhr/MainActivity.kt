@@ -424,7 +424,6 @@ class MainActivity : ScaledActivity() {
         pager.blocks = { x, y, dir -> pageBlocked(x, y, dir) }
         pager.onNeed = { id -> ensurePage(id) }
         pager.onPage = { id -> pageChanged(id) }
-        pager.setPages(pages())
     }
 
     private fun pageBlocked(x: Float, y: Float, dir: Int): Boolean {
@@ -755,6 +754,7 @@ class MainActivity : ScaledActivity() {
         main.postDelayed({ autoUpdateCheck() }, 20_000L)
         main.postDelayed({ podcastAuto(force = true) }, 30_000L)
         val sp = prefs.getString("startPage", "uhr") ?: "uhr"
+        pager.setPages(pages())
         if (intent?.action != Alarms.ACTION) main.post { showPage(sp) } else main.post { updateDots() }
     }
 
