@@ -4,6 +4,9 @@ on:
   workflow_dispatch:
   push:
 
+permissions:
+  contents: write
+
 jobs:
   smoke:
     runs-on: ubuntu-latest
@@ -32,32 +35,61 @@ jobs:
           target: default
           disable-animations: true
           script: |
+            mkdir -p shots
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb logcat -c
             adb shell am start -n de.datacreate.radiouhr/.MainActivity
             sleep 20
+            sleep 2
+            adb exec-out screencap -p > shots/01.png || true
             adb shell input swipe 900 1200 150 1200 150
+            sleep 2
+            adb exec-out screencap -p > shots/02.png || true
             sleep 3
             adb shell input swipe 900 1200 150 1200 150
+            sleep 2
+            adb exec-out screencap -p > shots/03.png || true
             sleep 4
             adb shell input swipe 900 1200 150 1200 150
+            sleep 2
+            adb exec-out screencap -p > shots/04.png || true
             sleep 4
             adb shell input swipe 900 1200 150 1200 150
+            sleep 2
+            adb exec-out screencap -p > shots/05.png || true
             sleep 3
             adb shell input swipe 150 1200 900 1200 150
+            sleep 2
+            adb exec-out screencap -p > shots/06.png || true
             sleep 3
             adb shell settings put system accelerometer_rotation 0
             adb shell settings put system user_rotation 1
             sleep 6
             adb shell input swipe 1800 600 300 600 150
+            sleep 2
+            adb exec-out screencap -p > shots/07.png || true
             sleep 3
             adb shell input swipe 1800 600 300 600 150
+            sleep 2
+            adb exec-out screencap -p > shots/08.png || true
             sleep 4
             adb shell input swipe 1800 600 300 600 150
+            sleep 2
+            adb exec-out screencap -p > shots/09.png || true
             sleep 4
             adb shell am start -n de.datacreate.radiouhr/.SettingsActivity || true
+            sleep 2
+            adb exec-out screencap -p > shots/10.png || true
             sleep 5
             adb logcat -d -b crash > crash.txt || true
             adb logcat -d -s AndroidRuntime:E Radiouhr:E > rt.txt || true
             cat crash.txt rt.txt | grep -v "^-----" | head -60 | sed 's/^/::warning::/' || true
             echo "::notice::Starttest fertig"
+      - name: Bildschirmfotos veröffentlichen
+        if: always()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: starttest
+          name: Starttest-Bilder
+          prerelease: true
+          files: shots/*.png
