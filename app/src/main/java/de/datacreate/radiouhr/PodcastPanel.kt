@@ -592,7 +592,7 @@ class PodcastPanel(private val h: PodcastHost, private val media: Boolean = fals
                             showHome()
                         }
                         .setNegativeButton("Abbrechen", null)
-                        .show()
+                        .showFit()
                 }
             })
             // Griff vorne
@@ -907,7 +907,7 @@ class PodcastPanel(private val h: PodcastHost, private val media: Boolean = fals
                         fillEpisodes(all, box, showPod, again)
                         scroll.post { scroll.scrollTo(0, y) }
                     }
-                    .show()
+                    .showFit()
             })
             val st = TextView(a).apply {
                 textSize = 14f

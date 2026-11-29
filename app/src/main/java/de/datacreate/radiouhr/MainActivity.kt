@@ -246,6 +246,7 @@ class MainActivity : ScaledActivity() {
     private fun refreshPanels() {
         podPanel?.refresh()
         medPanel?.refresh()
+        radioBar2?.refresh()
         updateRadioBar()
         updateNotif()
     }
@@ -325,12 +326,7 @@ class MainActivity : ScaledActivity() {
     } catch (_: Throwable) { null }
 
     private fun openMedia() {
-        podPanel?.let { if (it.visible) it.hide(keep = true) }
-        val panel = medPanel ?: PodcastPanel(podHost, media = true).also { medPanel = it }
-        panel.onClose = { if (pid == "medien") { pid = "uhr"; radioPage = false; updateDots() } }
-        panel.show(frameView())
-        pid = "medien"
-        main.post { updateDots() }
+        if ("medien" in pages()) showPage("medien", 1) else toast("Mediathek-Seite in den Einstellungen unter „Seiten“ einschalten")
     }
 
     private fun playVideo(uri: android.net.Uri, title: String) {
@@ -375,7 +371,7 @@ class MainActivity : ScaledActivity() {
             val p = dp(16).toInt()
             setPadding(p, p, dp(64).toInt(), p)
         }, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
-        frameView().addView(box, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        overlayRoot().addView(box, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         videoBox = box
         videoView = pv
     }
@@ -410,57 +406,75 @@ class MainActivity : ScaledActivity() {
 
     private fun pages() = Pages.active(prefs)
 
-    private fun closeWeatherPage() {
-        weatherPage?.let { wp ->
-            (wp.scroll.parent as? ViewGroup)?.removeView(wp.scroll)
-            wp.destroy()
-            weatherPage = null
+    // ================================================================ Seiten (echtes Wischen)
+
+    private lateinit var pager: Pager
+
+    private fun overlayRoot(): android.widget.FrameLayout = findViewById(android.R.id.content)
+
+    /** Startseite (Uhr) wird zur ersten Seite im Pager; weitere Seiten bekommen eigene Bereiche. */
+    private fun setupPager() {
+        val fr = frameView()
+        val content = fr.parent as ViewGroup
+        val lp = fr.layoutParams
+        content.removeView(fr)
+        pager = Pager(this)
+        pager.container("uhr").addView(fr, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        content.addView(pager, 0, lp)
+        pager.blocks = { x, y, dir -> pageBlocked(x, y, dir) }
+        pager.onNeed = { id -> ensurePage(id) }
+        pager.onPage = { id -> pageChanged(id) }
+        pager.setPages(pages())
+    }
+
+    private fun pageBlocked(x: Float, y: Float, dir: Int): Boolean {
+        if (night || alarming || alarmOverlay != null || videoBox != null || !prefs.getBoolean("pagesOn", true)) return true
+        return blocksSwipe(pager.container(pager.current), x, y, dir)
+    }
+
+    /** Inhalt einer Seite aufbauen (einmalig; danach bleibt er erhalten). */
+    private fun ensurePage(id: String) {
+        when (id) {
+            "podcast" -> {
+                val p = podPanel ?: PodcastPanel(podHost).also { podPanel = it }
+                if (!p.visible) p.show(pager.container("podcast"))
+            }
+            "medien" -> {
+                val m = medPanel ?: PodcastPanel(podHost, media = true).also { medPanel = it }
+                if (!m.visible) m.show(pager.container("medien"))
+            }
+            "wetter" -> if (weatherPage == null) {
+                val wp = WeatherPage(this, showBack = false) { showPage("uhr", -1) }
+                weatherPage = wp
+                pager.container("wetter").addView(wp.scroll, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            }
+            "radio" -> if (!radioBuilt) buildRadioPage()
         }
     }
 
-    /** Zeigt eine Seite (uhr, radio, podcast, medien, wetter). dir: +1 von rechts, -1 von links, 0 ohne Animation. */
+    private fun pageChanged(id: String) {
+        pid = id
+        ensurePage(id)
+        if (id == "podcast") podPanel?.refresh()
+        if (id == "medien") medPanel?.refresh()
+        if (id == "radio") { radioBar2?.refresh(); buildCatList() }
+        // Nachbarn vorbereiten, damit beim Ziehen sofort etwas zu sehen ist
+        val act = pages()
+        val i = act.indexOf(id)
+        if (i >= 0 && act.size > 1) main.postDelayed({
+            ensurePage(act[(i + 1) % act.size])
+            ensurePage(act[(i - 1 + act.size) % act.size])
+        }, 400)
+        updateDots()
+    }
+
+    /** Zeigt eine Seite (uhr, radio, podcast, medien, wetter). dir != 0: gleitet hinüber. */
     private fun showPage(id0: String, dir: Int = 0) {
         val id = if (id0 in pages()) id0 else "uhr"
         if (night && id != "uhr") setNight(false)
-        pid = id
-        // Überlagerungen schließen
-        if (id != "podcast") podPanel?.let { if (it.visible) it.hide(keep = true) }
-        if (id != "medien") medPanel?.let { if (it.visible) it.hide(keep = true) }
-        if (id != "wetter") closeWeatherPage()
-        val wasRadio = radioPage
-        radioPage = id == "radio"
-        updateCatUi()
-        if (wasRadio != radioPage || id == "uhr" || id == "radio") {
-            applyOrientation(resources.configuration)
-            buildFavorites()
-        }
-        var target: View = root
-        when (id) {
-            "podcast" -> {
-                openPodcasts()
-                podPanel?.rootView()?.let { target = it }
-            }
-            "medien" -> {
-                openMedia()
-                medPanel?.rootView()?.let { target = it }
-            }
-            "wetter" -> {
-                if (weatherPage == null) {
-                    val wp = WeatherPage(this, showBack = false) { showPage("uhr", -1) }
-                    weatherPage = wp
-                    frameView().addView(wp.scroll, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-                }
-                target = weatherPage!!.scroll
-            }
-        }
-        updateRadioBar()
-        if (dir != 0) {
-            val w = resources.displayMetrics.widthPixels.toFloat()
-            target.translationX = dir * w * 0.35f
-            target.alpha = 0.2f
-            target.animate().translationX(0f).alpha(1f).setDuration(220).start()
-        }
-        updateDots()
+        pager.setPages(pages())
+        ensurePage(id)
+        pager.show(id, dir != 0)
     }
 
     private fun stepPage(d: Int) {
@@ -471,7 +485,7 @@ class MainActivity : ScaledActivity() {
     }
 
     private fun updateDots() {
-        val fr = frameView()
+        val fr = overlayRoot()
         var d = dots
         if (d == null) {
             d = LinearLayout(this).apply {
@@ -502,79 +516,17 @@ class MainActivity : ScaledActivity() {
     }
 
     /** Ist unter dem Finger ein Element, das selbst seitlich gezogen wird? Dann kein Seitenwechsel. */
-    private fun blocksSwipe(v: View, x: Float, y: Float): Boolean {
+    /** Braucht an dieser Stelle ein Regler oder eine seitlich scrollende Leiste das Ziehen? */
+    private fun blocksSwipe(v: View, x: Float, y: Float, dir: Int): Boolean {
         if (v.visibility != View.VISIBLE) return false
         val loc = IntArray(2)
         v.getLocationOnScreen(loc)
         if (x < loc[0] || y < loc[1] || x > loc[0] + v.width || y > loc[1] + v.height) return false
         if (v.tag == "noswipe") return true
         if (v is android.widget.SeekBar || v is VolumeSlider || v is KnobView || v is DialView || v is EditText) return true
-        // waagrechte Leisten nur blockieren, wenn sie wirklich seitlich scrollen können
-        if (v is android.widget.HorizontalScrollView && (v.canScrollHorizontally(1) || v.canScrollHorizontally(-1))) return true
-        if (v is ViewGroup) for (n in v.childCount - 1 downTo 0) if (blocksSwipe(v.getChildAt(n), x, y)) return true
+        if (v is android.widget.HorizontalScrollView && v.canScrollHorizontally(dir)) return true
+        if (v is ViewGroup) for (n in v.childCount - 1 downTo 0) if (blocksSwipe(v.getChildAt(n), x, y, dir)) return true
         return false
-    }
-
-    private var swiping = false
-    private var swipeView: View? = null
-
-    /** Die gerade sichtbare Seite (für die Wisch-Bewegung). */
-    private fun pageView(): View = when (pid) {
-        "podcast" -> podPanel?.rootView() ?: root
-        "medien" -> medPanel?.rootView() ?: root
-        "wetter" -> weatherPage?.scroll ?: root
-        else -> root
-    }
-
-    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
-        if (prefs.getBoolean("pagesOn", true) && !alarming && alarmOverlay == null && videoBox == null) {
-            val dx = ev.rawX - swipeX
-            val dy = ev.rawY - swipeY
-            when (ev.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN -> {
-                    swipeX = ev.rawX
-                    swipeY = ev.rawY
-                    swipeT = System.currentTimeMillis()
-                    swiping = false
-                    swipeOk = pages().size > 1 && !blocksSwipe(frameView(), ev.rawX, ev.rawY)
-                }
-                android.view.MotionEvent.ACTION_POINTER_DOWN -> swipeOk = false
-                android.view.MotionEvent.ACTION_MOVE -> if (swipeOk) {
-                    if (!swiping && Math.abs(dx) > dp(18) && Math.abs(dx) > Math.abs(dy) * 1.4f) {
-                        // ab jetzt gehört die Bewegung dem Seitenwechsel: Kacheln/Listen bekommen ein „Abbrechen“
-                        swiping = true
-                        swipeX = ev.rawX - Math.signum(dx) * dp(1)
-                        val cancel = android.view.MotionEvent.obtain(ev).apply { action = android.view.MotionEvent.ACTION_CANCEL }
-                        super.dispatchTouchEvent(cancel)
-                        cancel.recycle()
-                        swipeView = pageView()
-                    }
-                    if (swiping) {
-                        val w = resources.displayMetrics.widthPixels.toFloat()
-                        val d = ev.rawX - swipeX
-                        swipeView?.translationX = d * 0.6f
-                        swipeView?.alpha = 1f - (Math.abs(d) / w).coerceAtMost(0.6f)
-                        return true
-                    }
-                }
-                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> if (swiping) {
-                    swiping = false
-                    val v = swipeView
-                    swipeView = null
-                    val d = ev.rawX - swipeX
-                    val dt = System.currentTimeMillis() - swipeT
-                    val fling = Math.abs(d) > dp(40) && dt < 300
-                    if (ev.actionMasked == android.view.MotionEvent.ACTION_UP && (Math.abs(d) > dp(70) || fling)) {
-                        v?.animate()?.cancel()
-                        v?.translationX = 0f
-                        v?.alpha = 1f
-                        stepPage(if (d < 0) 1 else -1)
-                    } else v?.animate()?.translationX(0f)?.alpha(1f)?.setDuration(150)?.start()
-                    return true
-                }
-            }
-        }
-        return super.dispatchTouchEvent(ev)
     }
 
     // ================================================================ Podcasts automatisch laden
@@ -672,12 +624,7 @@ class MainActivity : ScaledActivity() {
     }
 
     private fun openPodcasts() {
-        medPanel?.let { if (it.visible) it.hide(keep = true) }
-        val panel = podPanel ?: PodcastPanel(podHost).also { podPanel = it }
-        panel.onClose = { if (pid == "podcast") { pid = "uhr"; radioPage = false; updateDots() } }
-        panel.show(findViewById(R.id.frame))
-        pid = "podcast"
-        main.post { updateDots() }
+        if ("podcast" in pages()) showPage("podcast", 1) else toast("Podcast-Seite in den Einstellungen unter „Seiten“ einschalten")
     }
 
     private var night = false
@@ -695,6 +642,7 @@ class MainActivity : ScaledActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        setupPager()
         @Suppress("DEPRECATION")
         window.addFlags(
             WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
@@ -815,9 +763,10 @@ class MainActivity : ScaledActivity() {
         hideSystemUi()
         skin = loadSkin()
         if (lookKey.isNotEmpty() && lookKey != skin.id) {
-            podPanel?.let { if (it.visible) it.relayout(frameView()) }
-            medPanel?.let { if (it.visible) it.relayout(frameView()) }
+            podPanel?.let { if (it.visible) it.relayout(pager.container("podcast")) }
+            medPanel?.let { if (it.visible) it.relayout(pager.container("medien")) }
             weatherPage?.restyle()
+            if (radioBuilt) buildRadioPage()
         }
         lookKey = skin.id
         updateNextAlarm()
@@ -833,9 +782,10 @@ class MainActivity : ScaledActivity() {
         main.post(weatherLoop)
         loadEvents()
         // Seiten können in den Einstellungen ein-/ausgeschaltet worden sein
+        pager.setPages(pages())
         if (pid !in pages()) showPage("uhr")
         else {
-            medPanel?.let { if (it.visible && it.mediaStale()) it.relayout(frameView()) }
+            medPanel?.let { if (it.visible && it.mediaStale()) it.relayout(pager.container("medien")) }
             main.post { updateDots() }
         }
     }
@@ -894,9 +844,9 @@ class MainActivity : ScaledActivity() {
         val p = podPanel
         val m = medPanel
         if (videoBox != null) closeVideo()
-        else if (weatherPage != null) { }
-        else if (m != null && m.visible) m.back()
-        else if (p != null && p.visible) p.back() else {
+        else if (pid == "wetter" || pid == "radio") { }
+        else if (pid == "medien" && m != null) m.back()
+        else if (pid == "podcast" && p != null) p.back() else {
             @Suppress("DEPRECATION")
             super.onBackPressed()
         }
@@ -1015,7 +965,7 @@ class MainActivity : ScaledActivity() {
 
     private fun showAlarmOverlay() {
         alarmOverlay?.let { (it.parent as? ViewGroup)?.removeView(it) }
-        val frame = findViewById<android.widget.FrameLayout>(R.id.frame)
+        val frame = overlayRoot()
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -1068,8 +1018,9 @@ class MainActivity : ScaledActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        podPanel?.let { if (it.visible) it.relayout(findViewById(R.id.frame)) }
-        medPanel?.let { if (it.visible) it.relayout(findViewById(R.id.frame)) }
+        podPanel?.let { if (it.visible) it.relayout(pager.container("podcast")) }
+        medPanel?.let { if (it.visible) it.relayout(pager.container("medien")) }
+        if (radioBuilt) main.post { buildRadioPage() }
         weatherPage?.relayout()
         main.post { updateDots() }
         applyOrientation(newConfig)
@@ -1357,13 +1308,9 @@ class MainActivity : ScaledActivity() {
 
     private fun setNight(on: Boolean) {
         night = on
-        main.post { updateCatUi() }
-        if (on && pid != "uhr") {
+        if (on && ::pager.isInitialized && pager.current != "uhr") {
+            pager.show("uhr", false)
             pid = "uhr"
-            radioPage = false
-            podPanel?.let { if (it.visible) it.hide(keep = true) }
-            medPanel?.let { if (it.visible) it.hide(keep = true) }
-            closeWeatherPage()
         }
         applyLook()
         updateDots()
@@ -1541,7 +1488,7 @@ class MainActivity : ScaledActivity() {
                 d.dismiss()
             }
             .setNegativeButton("Schließen", null)
-            .show()
+            .showFit()
     }
 
     // ================================================================ Wetter
@@ -2244,11 +2191,7 @@ class MainActivity : ScaledActivity() {
         if (!::favRow.isInitialized || !::skin.isInitialized) return
         favRow.removeAllViews()
         favGrid.removeAllViews()
-        if (catListMode()) {
-            favScroll.visibility = View.GONE
-            findViewById<View>(R.id.favGridScroll).visibility = View.GONE
-            return
-        }
+
         val active = current.coerceIn(0, maxOf(0, stations.size - 1))
         dialView.setStations(stations.map { it.name }, active, wantPlaying)
 
@@ -2489,7 +2432,7 @@ class MainActivity : ScaledActivity() {
                 true
             }
         }
-        d.show()
+        d.showFit()
     }
 
     // ================================================================ Kategorien
@@ -2506,42 +2449,72 @@ class MainActivity : ScaledActivity() {
 
     private fun curStation(): Station? = extStation ?: stations.getOrNull(current.coerceIn(0, maxOf(0, stations.size - 1)))
 
-    private fun catListMode() = radioPage && !night && radioCat != RadioCats.FAV && ::catBox.isInitialized
+    /** Radio-Seite aufgebaut? (eigene Seite mit Kategorien, Liste und Player) */
+    private var radioBuilt = false
+    private var radioBar2: PlayerBar? = null
+
+    private fun catListMode() = radioBuilt
 
     private fun setupCats() {
         radioCat = prefs.getString("radioCat", RadioCats.FAV) ?: RadioCats.FAV
         if (RadioCats.cats(prefs).none { it.id == radioCat }) radioCat = RadioCats.FAV
-        val rm = findViewById<LinearLayout>(R.id.radioMain)
+    }
+
+    /** Radio als eigene Seite – gleicher Aufbau wie Podcast und Mediathek. */
+    private fun buildRadioPage() {
+        val c = pager.container("radio")
+        c.removeAllViews()
+        val land = isLand()
+        val L = Look(skin)
+        c.background = BgDrawable(skin.bg, skin, resources.displayMetrics.density)
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12).toInt(), dp(8).toInt(), dp(12).toInt(), 0)
+        }
+        col.addView(TextView(this).apply {
+            text = "Radio"
+            textSize = 21f
+            setTextColor(L.fg)
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            setPadding(dp(10).toInt(), dp(8).toInt(), 0, dp(8).toInt())
+        })
         catStrip = android.widget.HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
-            visibility = View.GONE
         }
         catStripRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         catStrip.addView(catStripRow)
-        rm.addView(catStrip, 0, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        col.addView(catStrip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = dp(6).toInt()
         })
-        catBox = android.widget.ScrollView(this).apply { visibility = View.GONE; isVerticalScrollBarEnabled = false }
+        catBox = android.widget.ScrollView(this).apply { isVerticalScrollBarEnabled = false; clipToPadding = false
+            setPadding(0, 0, 0, dp(12).toInt()) }
         catList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         catBox.addView(catList)
-        val gi = rm.indexOfChild(findViewById(R.id.favGridScroll))
-        rm.addView(catBox, gi + 1, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        col.addView(catBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        val bar = PlayerBar(podHost, land, idleRadio = true)
+        radioBar2 = bar
+        if (land) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            row.addView(bar.view, LinearLayout.LayoutParams(PlayerBar.sideWidth(this), ViewGroup.LayoutParams.MATCH_PARENT))
+            row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            c.addView(row, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        } else {
+            val v = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            v.addView(col, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            v.addView(bar.view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            c.addView(v, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }
+        radioBuilt = true
+        bar.refresh()
+        buildCatStrip()
+        buildCatList()
     }
 
-    /** Kategorie-Leiste und Liste ein-/ausblenden (nur auf der Radio-Seite). */
+    /** Kategorie-Leiste und Liste neu aufbauen. */
     private fun updateCatUi() {
-        if (!::catStrip.isInitialized) return
-        val on = radioPage && !night
-        catStrip.visibility = vis(on)
-        val list = catListMode()
-        catBox.visibility = vis(list)
-        val rm = findViewById<LinearLayout>(R.id.radioMain)
-        val lp = rm.layoutParams
-        val want = if (on) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
-        if (lp.height != want) { lp.height = want; rm.layoutParams = lp }
-        if (on) buildCatStrip()
-        buildFavorites()
+        if (!radioBuilt) return
+        buildCatStrip()
         buildCatList()
     }
 
@@ -2597,7 +2570,7 @@ class MainActivity : ScaledActivity() {
                 updateCatUi()
             }
             .setNegativeButton("Abbrechen", null)
-            .show()
+            .showFit()
     }
 
     private fun catMenu(c: RadioCat) {
@@ -2613,7 +2586,7 @@ class MainActivity : ScaledActivity() {
                     .setPositiveButton("OK") { _, _ ->
                         val n = et.text.toString().trim()
                         if (n.isNotEmpty()) { l[i].name = n; RadioCats.saveCats(prefs, l); updateCatUi() }
-                    }.setNegativeButton("Abbrechen", null).show()
+                    }.setNegativeButton("Abbrechen", null).showFit()
             })
             items.add("Löschen" to {
                 AlertDialog.Builder(this, dlgTheme).setMessage("Kategorie „${c.name}“ löschen? Die Sender bleiben in anderen Kategorien und Favoriten erhalten.")
@@ -2621,12 +2594,12 @@ class MainActivity : ScaledActivity() {
                         RadioCats.removeCat(prefs, c.id)
                         if (radioCat == c.id) { radioCat = RadioCats.FAV; prefs.edit().putString("radioCat", radioCat).apply() }
                         updateCatUi()
-                    }.setNegativeButton("Abbrechen", null).show()
+                    }.setNegativeButton("Abbrechen", null).showFit()
             })
         }
         AlertDialog.Builder(this, dlgTheme).setTitle(c.name)
             .setItems(items.map { it.first }.toTypedArray()) { _, w -> items[w].second() }
-            .show()
+            .showFit()
     }
 
     private fun isFav(s: Station) = stations.any { it.url == s.url }
@@ -2691,7 +2664,7 @@ class MainActivity : ScaledActivity() {
                 buildCatList()
             }
             .setNegativeButton("Abbrechen", null)
-            .show()
+            .showFit()
     }
 
     /** Lange drücken auf einen Favoriten. */
@@ -2705,7 +2678,7 @@ class MainActivity : ScaledActivity() {
         items.add("Aus Favoriten entfernen" to { confirmRemove(i) })
         AlertDialog.Builder(this, dlgTheme).setTitle(s.name)
             .setItems(items.map { it.first }.toTypedArray()) { _, w -> items[w].second() }
-            .show()
+            .showFit()
     }
 
     private fun moveFav(from: Int, to: Int) {
@@ -2741,6 +2714,7 @@ class MainActivity : ScaledActivity() {
             }
             setOnClickListener { if (playing) stopRadio() else playStation(s) }
             setOnLongClickListener {
+                if (cat == RadioCats.FAV) { favMenu(stations.indexOfFirst { it.url == s.url }); return@setOnLongClickListener true }
                 val items = ArrayList<Pair<String, () -> Unit>>()
                 if (own) {
                     val l = RadioCats.stations(prefs, cat)
@@ -2755,7 +2729,7 @@ class MainActivity : ScaledActivity() {
                 })
                 AlertDialog.Builder(this@MainActivity, dlgTheme).setTitle(s.name)
                     .setItems(items.map { it.first }.toTypedArray()) { _, w -> items[w].second() }
-                    .show()
+                    .showFit()
                 true
             }
         }
@@ -2804,10 +2778,11 @@ class MainActivity : ScaledActivity() {
         val y = catBox.scrollY
         catList.removeAllViews()
         val lp = { LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, fdp(52)).apply { setMargins(0, dp(2).toInt(), 0, dp(2).toInt()) } }
-        val own = RadioCats.stations(prefs, cat.id)
+        val own = if (cat.id == RadioCats.FAV) stations.toMutableList() else RadioCats.stations(prefs, cat.id)
         for (s in own) catList.addView(catRow(s, true, cat.id), lp())
         if (own.isEmpty()) catList.addView(TextView(this).apply {
-            text = "Noch keine eigenen Sender in „${cat.name}“. Tippe unten auf ＋ bei einem Vorschlag, auf ☆ für die Favoriten – oder suche einen Sender."
+            text = if (cat.id == RadioCats.FAV) "Noch keine Favoriten. Wähle oben eine Kategorie und tippe bei einem Sender auf ☆ – oder suche einen Sender."
+                else "Noch keine eigenen Sender in „${cat.name}“. Tippe unten auf ＋ bei einem Vorschlag, auf ☆ für die Favoriten – oder suche einen Sender."
             textSize = fsp(13f)
             setTextColor(skin.sub)
             setPadding(dp(4).toInt(), dp(6).toInt(), dp(4).toInt(), dp(6).toInt())
@@ -2903,7 +2878,7 @@ class MainActivity : ScaledActivity() {
                 showStationName()
             }
             .setNegativeButton("Abbrechen", null)
-            .show()
+            .showFit()
     }
 
     private fun addStation(s: Station) {
@@ -2943,7 +2918,7 @@ class MainActivity : ScaledActivity() {
                 if (q.isNotEmpty()) searchStations(q)
             }
             .setNegativeButton("Abbrechen", null)
-            .show()
+            .showFit()
     }
 
     private fun radioBrowser(path: String): JSONArray? {
@@ -2993,7 +2968,7 @@ class MainActivity : ScaledActivity() {
                         if (catListMode()) addToCat(radioCat, found[which], play = true) else addStation(found[which])
                     }
                     .setNegativeButton("Abbrechen", null)
-                    .show()
+                    .showFit()
             }
         }
     }
@@ -3010,7 +2985,7 @@ class MainActivity : ScaledActivity() {
                 if (u.startsWith("http")) addStation(Station(n, u)) else toast("Ungültige URL")
             }
             .setNegativeButton("Abbrechen", null)
-            .show()
+            .showFit()
     }
 
     // ================================================================ Timer & Optionen
@@ -3031,7 +3006,7 @@ class MainActivity : ScaledActivity() {
                     if (!wantPlaying) playCurrent()
                 }
             }
-            .show()
+            .showFit()
     }
 
     private fun showSettings() {
@@ -3065,7 +3040,7 @@ class MainActivity : ScaledActivity() {
             }
             .setNeutralButton("Fester Ort") { _, _ -> askPlace() }
             .setNegativeButton("Design") { _, _ -> showSkins() }
-            .show()
+            .showFit()
     }
 
     private fun askPlace() {
@@ -3078,7 +3053,7 @@ class MainActivity : ScaledActivity() {
                 if (q.isNotEmpty()) searchPlace(q)
             }
             .setNegativeButton("Abbrechen", null)
-            .show()
+            .showFit()
     }
 
     private fun searchPlace(q: String) {
@@ -3111,7 +3086,7 @@ class MainActivity : ScaledActivity() {
                         refreshWeather()
                     }
                     .setNegativeButton("Abbrechen", null)
-                    .show()
+                    .showFit()
             }
         }
     }

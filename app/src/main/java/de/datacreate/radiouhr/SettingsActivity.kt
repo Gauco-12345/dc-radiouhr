@@ -683,7 +683,7 @@ class SettingsActivity : ScaledActivity() {
                         build()
                     }
                     .setNegativeButton("Abbrechen", null)
-                    .show()
+                    .showFit()
             }
         }
         button(c, "＋  Ordner hinzufügen …", if (trees.isEmpty()) "noch kein Ordner gewählt" else "weiteren Ordner in die Mediathek aufnehmen") { pickMediaFolder() }
@@ -815,7 +815,7 @@ class SettingsActivity : ScaledActivity() {
             .setView(row)
             .setPositiveButton("OK") { _, _ -> onSet(h.value * 60 + m.value) }
             .setNegativeButton("Abbrechen", null)
-            .show()
+            .showFit()
     }
 
     private fun pickDays(mask: Int, allowNone: Boolean = false, onSet: (Int) -> Unit) {
@@ -832,7 +832,7 @@ class SettingsActivity : ScaledActivity() {
             }
             .setNeutralButton("Mo–Fr") { _, _ -> onSet(0x1F) }
             .setNegativeButton("Abbrechen", null)
-            .show()
+            .showFit()
     }
 
     private fun askIcs(subs: MutableList<Ics.Sub>) {
@@ -909,14 +909,14 @@ class SettingsActivity : ScaledActivity() {
                         .setMessage("Du hast bereits die neueste Version (${Updater.installedName(this)}).")
                         .setPositiveButton("OK", null)
                         .setNeutralButton("Trotzdem neu installieren") { _, _ -> startUpdate() }
-                        .show()
+                        .showFit()
                 } else {
                     AlertDialog.Builder(this, dlgTheme)
                         .setTitle("Neue Version ${res.second}")
                         .setMessage("Installiert ist ${Updater.installedName(this)}.\nJetzt herunterladen? Der Browser lädt die Datei, danach öffnen und installieren – deine Einstellungen bleiben erhalten.")
                         .setPositiveButton("Herunterladen") { _, _ -> startUpdate() }
                         .setNegativeButton("Später", null)
-                        .show()
+                        .showFit()
                 }
             }
         }
@@ -1121,7 +1121,7 @@ class SettingsActivity : ScaledActivity() {
                 if (q.isNotEmpty()) searchPlace(q)
             }
             .setNegativeButton("Abbrechen", null)
-            .show()
+            .showFit()
     }
 
     private fun searchPlace(q: String) {
@@ -1154,7 +1154,7 @@ class SettingsActivity : ScaledActivity() {
                         build()
                     }
                     .setNegativeButton("Abbrechen", null)
-                    .show()
+                    .showFit()
             }
         }
     }

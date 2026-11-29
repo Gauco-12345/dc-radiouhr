@@ -221,3 +221,28 @@ class BootReceiver : BroadcastReceiver() {
         Alarms.schedule(context)
     }
 }
+
+/** Dialog anzeigen und auf den Bildschirm begrenzen (kleine Handys, große Schrift, Zoom). */
+fun android.app.AlertDialog.Builder.showFit(): android.app.AlertDialog {
+    val d = show()
+    fitDialog(d)
+    return d
+}
+
+fun fitDialog(d: android.app.Dialog) {
+    try {
+        val w = d.window ?: return
+        val wm = d.context.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager
+        val real = android.util.DisplayMetrics()
+        @Suppress("DEPRECATION")
+        wm.defaultDisplay.getMetrics(real)
+        val dens = d.context.resources.displayMetrics.density
+        val width = (real.widthPixels * 0.94f).toInt().coerceAtMost((560 * dens).toInt()).coerceAtMost(real.widthPixels)
+        w.setLayout(width, android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
+        // zu hohe Inhalte begrenzen – die Liste im Dialog scrollt dann
+        w.decorView.post {
+            val maxH = (real.heightPixels * 0.9f).toInt()
+            if (w.decorView.height > maxH) w.setLayout(width, maxH)
+        }
+    } catch (_: Exception) { }
+}
