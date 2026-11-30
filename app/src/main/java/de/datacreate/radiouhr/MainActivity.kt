@@ -693,7 +693,6 @@ class MainActivity : ScaledActivity() {
         } catch (_: Exception) { null }
         loadStations()
         setupCats()
-        setupAdBadge()
         Podcast.last(prefs)?.let { (p, e) ->
             pcPod = p
             pcEp = e
@@ -1256,7 +1255,7 @@ class MainActivity : ScaledActivity() {
 
             if (pcMode) {
                 refreshPanels()
-                if (cal.get(Calendar.SECOND) % 5 == 0 && player.isPlaying) savePcPos()
+                if (cal.get(Calendar.SECOND) % 15 == 0 && player.isPlaying) savePcPos()
             }
 
             if (sleepAt > 0) {
@@ -1823,9 +1822,16 @@ class MainActivity : ScaledActivity() {
             .setUserAgent("DC-Radiouhr/1.1")
             .setConnectTimeoutMs(15000)
             .setReadTimeoutMs(20000)
+        // größerer Puffer: Podcasts laufen auch bei kurzen Funklöchern/langsamen Servern ohne Hänger
+        val load = androidx.media3.exoplayer.DefaultLoadControl.Builder()
+            .setBufferDurationsMs(30_000, 120_000, 2_500, 5_000)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
         player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(DefaultMediaSourceFactory(this).setDataSourceFactory(
                 androidx.media3.datasource.DefaultDataSource.Factory(this, http)))
+            .setLoadControl(load)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         player.setAudioAttributes(
             AudioAttributes.Builder()
@@ -2219,7 +2225,7 @@ class MainActivity : ScaledActivity() {
                 val logo = fdp(40)
                 row.addView(logoView(s, logo), LinearLayout.LayoutParams(logo, logo).apply { rightMargin = dp(10).toInt() })
                 row.addView(TextView(this).apply {
-                    text = s.name + adMark(s)
+                    text = s.name
                     textSize = fsp(16f)
                     setTextColor(skin.fg)
                     typeface = Typeface.create(skin.textFamily, if (on) Typeface.BOLD else Typeface.NORMAL)
@@ -2738,7 +2744,7 @@ class MainActivity : ScaledActivity() {
         val logo = fdp(40)
         row.addView(logoView(s, logo), LinearLayout.LayoutParams(logo, logo).apply { rightMargin = dp(10).toInt() })
         row.addView(TextView(this).apply {
-            text = s.name + adMark(s)
+            text = s.name
             textSize = fsp(16f)
             setTextColor(skin.fg)
             typeface = Typeface.create(skin.textFamily, if (playing) Typeface.BOLD else Typeface.NORMAL)
@@ -2753,6 +2759,7 @@ class MainActivity : ScaledActivity() {
             setPadding(dp(10).toInt(), 0, dp(6).toInt(), 0)
             setOnClickListener { addToCat(cat, s); toast("In „${RadioCats.cats(prefs).firstOrNull { it.id == cat }?.name}“ aufgenommen") }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, fdp(44)))
+        row.addView(adDot(s), LinearLayout.LayoutParams(fdp(26), fdp(26)).apply { leftMargin = dp(6).toInt() })
         val fav = isFav(s)
         row.addView(TextView(this).apply {
             text = if (fav) "★" else "☆"
@@ -2818,6 +2825,30 @@ class MainActivity : ScaledActivity() {
 
     private lateinit var adBadge: TextView
 
+    /** Kleiner Kreis mit $: grau = unbekannt, rot = Werbung beim Start, grün = werbefrei. Antippen wechselt. */
+    private fun adDot(s: Station): TextView = TextView(this).apply {
+        val st = adState(s)
+        val col = when (st) { 1 -> 0xFFE0453A.toInt(); 2 -> 0xFF35A85F.toInt(); else -> Color.argb(110, Color.red(skin.fg), Color.green(skin.fg), Color.blue(skin.fg)) }
+        text = "$"
+        textSize = 13f
+        gravity = Gravity.CENTER
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(if (st == 0) col else Color.WHITE)
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            if (st == 0) setStroke((resources.displayMetrics.density * 1.5f).toInt().coerceAtLeast(1), col) else setColor(col)
+        }
+        contentDescription = when (st) { 1 -> "Werbung beim Start"; 2 -> "werbefrei"; else -> "Werbung unbekannt" }
+        setOnClickListener {
+            val o = adFlags()
+            val next = (o.optInt(s.url, 0) + 1) % 3
+            if (next == 0) o.remove(s.url) else o.put(s.url, next)
+            prefs.edit().putString("adFlags", o.toString()).apply()
+            toast(when (next) { 1 -> "„${s.name}“: Werbung beim Einschalten"; 2 -> "„${s.name}“: werbefrei"; else -> "Markierung entfernt" })
+            buildCatList()
+        }
+    }
+
     private fun setupAdBadge() {
         val rm = findViewById<LinearLayout>(R.id.radioMain)
         adBadge = TextView(this).apply {
@@ -2846,6 +2877,7 @@ class MainActivity : ScaledActivity() {
 
     /** Kleines Zeichen unter dem Sendernamen: antippen schaltet ? → Werbung → werbefrei. */
     private fun updateAdBadge() {
+        radioBar2?.refresh()
         if (!::adBadge.isInitialized || !::skin.isInitialized) return
         val st = curStation()
         if (st == null || pcMode || !wantPlaying || night) { adBadge.visibility = View.GONE; return }
