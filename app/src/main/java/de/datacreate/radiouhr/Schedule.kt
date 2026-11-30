@@ -246,3 +246,14 @@ fun fitDialog(d: android.app.Dialog) {
         }
     } catch (_: Exception) { }
 }
+
+/** Zeitmessung (Logcat „RadiouhrPerf“) – zum Finden langsamer Stellen. */
+object Perf {
+    inline fun <T> time(label: String, block: () -> T): T {
+        val t = android.os.SystemClock.uptimeMillis()
+        val r = block()
+        val d = android.os.SystemClock.uptimeMillis() - t
+        if (d >= 8) android.util.Log.i("RadiouhrPerf", "$label ${d}ms")
+        return r
+    }
+}

@@ -4,7 +4,7 @@ mkdir -p shots
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 for p in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION READ_CALENDAR; do adb shell pm grant de.datacreate.radiouhr android.permission.$p || true; done
 adb logcat -c
-adb shell am start -n de.datacreate.radiouhr/.MainActivity
+adb shell am start -W -n de.datacreate.radiouhr/.MainActivity --ez diag true | grep -i time | sed 's/^/::notice::Start /'
 sleep 20
 S=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); W=${S%x*}; H=${S#*x}
 echo "::notice::Bildschirm $W x $H"
@@ -33,4 +33,6 @@ shot 13
 adb logcat -d -b crash > crash.txt || true
 adb logcat -d -s AndroidRuntime:E Radiouhr:E > rt.txt || true
 cat crash.txt rt.txt | grep -v "^-----" | head -60 | sed 's/^/::warning::/' || true
+adb logcat -d -s RadiouhrPerf:I | grep RadiouhrPerf | head -80 | sed 's/^/::notice::/' || true
+adb logcat -d | grep -A12 "StrictMode policy violation" | grep -E "violation|at de.datacreate" | head -80 | sed 's/^/::notice::SM /' || true
 echo "::notice::Starttest fertig"

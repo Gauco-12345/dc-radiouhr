@@ -386,7 +386,7 @@ class MainActivity : ScaledActivity() {
             player.stop()
             player.clearMediaItems()
         }
-        showStationName()
+        Perf.time("showStationName()") { showStationName() }
         updatePlayButton()
         refreshPanels()
     }
@@ -432,7 +432,9 @@ class MainActivity : ScaledActivity() {
     }
 
     /** Inhalt einer Seite aufbauen (einmalig; danach bleibt er erhalten). */
-    private fun ensurePage(id: String) {
+    private fun ensurePage(id: String) = Perf.time("ensurePage $id") { ensurePageInner(id) }
+
+    private fun ensurePageInner(id: String) {
         when (id) {
             "podcast" -> {
                 val p = podPanel ?: PodcastPanel(podHost).also { podPanel = it }
@@ -471,7 +473,7 @@ class MainActivity : ScaledActivity() {
     private fun showPage(id0: String, dir: Int = 0) {
         val id = if (id0 in pages()) id0 else "uhr"
         if (night && id != "uhr") setNight(false)
-        pager.setPages(pages())
+        Perf.time("pager.setPages(pages())") { pager.setPages(pages()) }
         ensurePage(id)
         pager.show(id, dir != 0)
     }
@@ -593,7 +595,7 @@ class MainActivity : ScaledActivity() {
         player.setPlaybackSpeed(prefs.getFloat("pcSpeed", 1f))
         player.volume = 1f
         if (start) player.play()
-        showStationName()
+        Perf.time("showStationName()") { showStationName() }
     }
 
     private fun playEpisode(pod: Podcast.Pod, ep: Podcast.Ep) {
@@ -618,7 +620,7 @@ class MainActivity : ScaledActivity() {
         } else {
             player.play()
         }
-        showStationName()
+        Perf.time("showStationName()") { showStationName() }
         refreshPanels()
     }
 
@@ -639,8 +641,12 @@ class MainActivity : ScaledActivity() {
     // ================================================================ Lebenszyklus
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        if (intent?.getBooleanExtra("diag", false) == true) {
+            android.os.StrictMode.setThreadPolicy(android.os.StrictMode.ThreadPolicy.Builder()
+                .detectDiskReads().detectDiskWrites().detectNetwork().detectCustomSlowCalls().penaltyLog().build())
+        }
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
+        Perf.time("setContentView") { setContentView(R.layout.activity_main) }
         setupPager()
         @Suppress("DEPRECATION")
         window.addFlags(
@@ -687,12 +693,12 @@ class MainActivity : ScaledActivity() {
         skin = loadSkin()
 
 
-        setupPlayer()
+        Perf.time("setupPlayer()") { setupPlayer() }
         nowPlaying = try {
             NowPlaying(this, toggleCb = { notifToggle() }, stopCb = { notifStop() })
         } catch (_: Exception) { null }
-        loadStations()
-        setupCats()
+        Perf.time("loadStations()") { loadStations() }
+        Perf.time("setupCats()") { setupCats() }
         Podcast.last(prefs)?.let { (p, e) ->
             pcPod = p
             pcEp = e
@@ -739,25 +745,26 @@ class MainActivity : ScaledActivity() {
         clockPanel.setOnClickListener { setNight(!night) }
         root.setOnClickListener { if (night) setNight(false) }
 
-        showStationName()
-        loadIcons()
-        applyOrientation(resources.configuration)
+        Perf.time("showStationName()") { showStationName() }
+        Perf.time("loadIcons()") { loadIcons() }
+        Perf.time("applyOrientation(resources.configuration)") { applyOrientation(resources.configuration) }
         setNight(false)
         askPermissionsIfNeeded()
 
         if (prefs.getBoolean("autoplay", false) && stations.isNotEmpty() && intent?.action != Alarms.ACTION) playCurrent()
-        Alarms.schedule(this)
-        updateNextAlarm()
+        Perf.time("Alarms.schedule(this)") { Alarms.schedule(this) }
+        Perf.time("updateNextAlarm()") { updateNextAlarm() }
         if (intent?.action == Alarms.ACTION) main.post { fireAlarm() }
         main.postDelayed({ showLastCrash() }, 800)
         main.postDelayed({ autoUpdateCheck() }, 20_000L)
         main.postDelayed({ podcastAuto(force = true) }, 30_000L)
         val sp = prefs.getString("startPage", "uhr") ?: "uhr"
-        pager.setPages(pages())
+        Perf.time("pager.setPages(pages())") { pager.setPages(pages()) }
         if (intent?.action != Alarms.ACTION) main.post { showPage(sp) } else main.post { updateDots() }
     }
 
     override fun onResume() {
+        val t0 = android.os.SystemClock.uptimeMillis()
         super.onResume()
         hideSystemUi()
         skin = loadSkin()
@@ -768,25 +775,26 @@ class MainActivity : ScaledActivity() {
             if (radioBuilt) buildRadioPage()
         }
         lookKey = skin.id
-        updateNextAlarm()
-        Alarms.schedule(this)
+        Perf.time("updateNextAlarm()") { updateNextAlarm() }
+        Perf.time("Alarms.schedule(this)") { Alarms.schedule(this) }
         lastAutoNight = null
-        applyLook()
+        Perf.time("applyLook()") { applyLook() }
         if (night) setNight(true)
-        checkAutoNight(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
-        showWeather(prefs.getString("wxPlaceName", placeName()) ?: placeName())
+        Perf.time("checkAutoNight") { checkAutoNight(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) }
+        Perf.time("showWeather") { showWeather(prefs.getString("wxPlaceName", placeName()) ?: placeName()) }
         main.removeCallbacks(tick)
         main.post(tick)
         main.removeCallbacks(weatherLoop)
         main.post(weatherLoop)
-        loadEvents()
+        Perf.time("loadEvents()") { loadEvents() }
         // Seiten können in den Einstellungen ein-/ausgeschaltet worden sein
-        pager.setPages(pages())
+        Perf.time("pager.setPages(pages())") { pager.setPages(pages()) }
         if (pid !in pages()) showPage("uhr")
         else {
             medPanel?.let { if (it.visible && it.mediaStale()) it.relayout(pager.container("medien")) }
             main.post { updateDots() }
         }
+        android.util.Log.i("RadiouhrPerf", "onResume gesamt ${android.os.SystemClock.uptimeMillis() - t0}ms")
     }
 
     override fun onPause() {
@@ -885,8 +893,8 @@ class MainActivity : ScaledActivity() {
             }
         }
         prefs.edit().putLong("snoozeAt", 0L).apply()
-        Alarms.schedule(this)
-        updateNextAlarm()
+        Perf.time("Alarms.schedule(this)") { Alarms.schedule(this) }
+        Perf.time("updateNextAlarm()") { updateNextAlarm() }
         startAlarm(url)
     }
 
@@ -956,8 +964,8 @@ class MainActivity : ScaledActivity() {
         endAlarm(stopRadio = true)
         val at = System.currentTimeMillis() + min * 60_000L
         prefs.edit().putLong("snoozeAt", at).putString("snoozeStation", url).apply()
-        Alarms.schedule(this)
-        updateNextAlarm()
+        Perf.time("Alarms.schedule(this)") { Alarms.schedule(this) }
+        Perf.time("updateNextAlarm()") { updateNextAlarm() }
         tvNowPlaying.visibility = View.VISIBLE
         tvNowPlaying.text = "Schlummern bis " + timeFmt.format(Date(at))
     }
@@ -1065,7 +1073,7 @@ class MainActivity : ScaledActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         refreshWeather()
-        loadEvents()
+        Perf.time("loadEvents()") { loadEvents() }
     }
 
     // ================================================================ Layout
@@ -1227,7 +1235,8 @@ class MainActivity : ScaledActivity() {
     // ================================================================ Uhr & Nachtmodus
 
     private val tick = object : Runnable {
-        override fun run() {
+        override fun run() = Perf.time("tick") { runTick() }
+        fun runTick() {
             val now = Date()
             tvTime.text = timeFmt.format(now)
             tvDate.text = dateFmt.format(now) + nextAlarmLabel
@@ -1243,7 +1252,7 @@ class MainActivity : ScaledActivity() {
                 clockPanel.translationY = (rnd.nextInt(13) - 6) * dp(1)
                 checkAutoNight(cal.get(Calendar.HOUR_OF_DAY))
                 if (!first) loadEvents()
-                updateNextAlarm()
+                Perf.time("updateNextAlarm()") { updateNextAlarm() }
                 if (!first) podcastAuto()
                 if (!first) {
                     val snooze = prefs.getLong("snoozeAt", 0L)
@@ -1311,7 +1320,7 @@ class MainActivity : ScaledActivity() {
             pager.show("uhr", false)
             pid = "uhr"
         }
-        applyLook()
+        Perf.time("applyLook()") { applyLook() }
         updateDots()
         val lp = window.attributes
         lp.screenBrightness = if (on) nightLevel().coerceAtLeast(0.01f) else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
@@ -1472,7 +1481,7 @@ class MainActivity : ScaledActivity() {
 
         buildFavorites()
         showForecast(lastForecast)
-        applyOrientation(resources.configuration)
+        Perf.time("applyOrientation(resources.configuration)") { applyOrientation(resources.configuration) }
     }
 
     private fun showSkins() {
@@ -1483,7 +1492,7 @@ class MainActivity : ScaledActivity() {
             .setSingleChoiceItems(list.map { "${it.name}  –  ${it.desc}" }.toTypedArray(), idx) { d, w ->
                 skin = list[w]
                 prefs.edit().putString("skin", skin.id).apply()
-                applyLook()
+                Perf.time("applyLook()") { applyLook() }
                 d.dismiss()
             }
             .setNegativeButton("Schließen", null)
@@ -1845,7 +1854,7 @@ class MainActivity : ScaledActivity() {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (videoMode) return
                 if (pcMode) {
-                    showStationName()
+                    Perf.time("showStationName()") { showStationName() }
                     refreshPanels()
                     return
                 }
@@ -1865,7 +1874,7 @@ class MainActivity : ScaledActivity() {
                             main.post { playEpisode(pp!!, nx) }
                         }
                     }
-                    showStationName()
+                    Perf.time("showStationName()") { showStationName() }
                     refreshPanels()
                     return
                 }
@@ -1919,7 +1928,7 @@ class MainActivity : ScaledActivity() {
         player.play()
         tvNowPlaying.text = "Verbinde …"
         prefs.edit().putInt("current", current).apply()
-        showStationName()
+        Perf.time("showStationName()") { showStationName() }
         updatePlayButton()
     }
 
@@ -1930,7 +1939,7 @@ class MainActivity : ScaledActivity() {
         player.stop()
         tvNowPlaying.text = ""
         updatePlayButton()
-        showStationName()
+        Perf.time("showStationName()") { showStationName() }
     }
 
     private fun step(dir: Int) {
@@ -1938,7 +1947,7 @@ class MainActivity : ScaledActivity() {
         current = (current + dir + stations.size) % stations.size
         if (wantPlaying) playCurrent() else {
             prefs.edit().putInt("current", current).apply()
-            showStationName()
+            Perf.time("showStationName()") { showStationName() }
         }
     }
 
@@ -2623,10 +2632,10 @@ class MainActivity : ScaledActivity() {
         } else {
             stations.add(s)
             toast("Zu den Favoriten hinzugefügt")
-            loadIcons()
+            Perf.time("loadIcons()") { loadIcons() }
         }
         saveStations()
-        showStationName()
+        Perf.time("showStationName()") { showStationName() }
     }
 
     private fun addToCat(cat: String, s: Station, play: Boolean = false) {
@@ -2693,7 +2702,7 @@ class MainActivity : ScaledActivity() {
         stations.add(to, stations.removeAt(from))
         if (cur != null) current = stations.indexOf(cur).coerceAtLeast(0)
         saveStations()
-        showStationName()
+        Perf.time("showStationName()") { showStationName() }
     }
 
     private fun ensureIcon(s: Station) {
@@ -2908,7 +2917,7 @@ class MainActivity : ScaledActivity() {
                 if (current >= stations.size) current = 0
                 if (wasCurrent && wantPlaying) stopRadio()
                 saveStations()
-                showStationName()
+                Perf.time("showStationName()") { showStationName() }
             }
             .setNegativeButton("Abbrechen", null)
             .showFit()
@@ -2922,7 +2931,7 @@ class MainActivity : ScaledActivity() {
         }
         saveStations()
         playCurrent()
-        loadIcons()
+        Perf.time("loadIcons()") { loadIcons() }
     }
 
     private fun input(hint: String, type: Int = InputType.TYPE_CLASS_TEXT): EditText =
@@ -3069,7 +3078,7 @@ class MainActivity : ScaledActivity() {
                 checkAutoNight(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
                 askPermissionsIfNeeded()
                 refreshWeather()
-                loadEvents()
+                Perf.time("loadEvents()") { loadEvents() }
             }
             .setNeutralButton("Fester Ort") { _, _ -> askPlace() }
             .setNegativeButton("Design") { _, _ -> showSkins() }
