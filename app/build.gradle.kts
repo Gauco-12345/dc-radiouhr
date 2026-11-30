@@ -11,8 +11,8 @@ android {
         applicationId = "de.datacreate.radiouhr"
         minSdk = 21
         targetSdk = 34
-        versionCode = 47
-        versionName = "6.2"
+        versionCode = 48
+        versionName = "6.3"
     }
 
     signingConfigs {

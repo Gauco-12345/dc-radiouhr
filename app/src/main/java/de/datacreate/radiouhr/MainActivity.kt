@@ -244,9 +244,9 @@ class MainActivity : ScaledActivity() {
     private var lookKey = ""
 
     private fun refreshPanels() {
-        podPanel?.refresh()
-        medPanel?.refresh()
-        radioBar2?.refresh()
+        if (pid == "podcast") podPanel?.refresh()
+        if (pid == "medien") medPanel?.refresh()
+        if (pid == "radio") radioBar2?.refresh()
         updateRadioBar()
         updateNotif()
     }
@@ -462,10 +462,11 @@ class MainActivity : ScaledActivity() {
         // Nachbarn vorbereiten, damit beim Ziehen sofort etwas zu sehen ist
         val act = pages()
         val i = act.indexOf(id)
-        if (i >= 0 && act.size > 1) main.postDelayed({
-            ensurePage(act[(i + 1) % act.size])
-            ensurePage(act[(i - 1 + act.size) % act.size])
-        }, 400)
+        // nacheinander und erst, wenn die App ruhig ist – schont langsame Geräte beim Start
+        if (i >= 0 && act.size > 1) {
+            main.postDelayed({ ensurePage(act[(i + 1) % act.size]) }, 1500)
+            main.postDelayed({ ensurePage(act[(i - 1 + act.size) % act.size]) }, 2500)
+        }
         updateDots()
     }
 

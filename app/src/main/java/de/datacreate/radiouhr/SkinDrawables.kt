@@ -219,6 +219,10 @@ class ButtonDrawable(
 class BgDrawable(private val style: BgStyle, private val k: Skin, private val d: Float) : BaseDrawable() {
     private var cache: Bitmap? = null
 
+    companion object {
+        private val shared = LinkedHashMap<String, Bitmap>()
+    }
+
     override fun onBoundsChange(bounds: Rect) {
         super.onBoundsChange(bounds)
         cache = null
@@ -229,16 +233,26 @@ class BgDrawable(private val style: BgStyle, private val k: Skin, private val d:
         if (b.width() <= 0 || b.height() <= 0) return
         var bmp = cache
         if (bmp == null || bmp.width != b.width() || bmp.height != b.height()) {
-            bmp = try {
-                Bitmap.createBitmap(b.width(), b.height(), Bitmap.Config.ARGB_8888)
-            } catch (e: OutOfMemoryError) {
-                null
-            }
+            // alle Seiten mit gleichem Design und gleicher Größe teilen sich ein Bild (spart Speicher und Zeit)
+            val key = "${style}|${k.id}|${k.bgTop}|${k.bgBottom}|${b.width()}x${b.height()}"
+            bmp = shared[key]
             if (bmp == null) {
-                c.drawColor(k.bgBottom)
-                return
+                bmp = try {
+                    Bitmap.createBitmap(b.width(), b.height(), Bitmap.Config.ARGB_8888)
+                } catch (e: OutOfMemoryError) {
+                    null
+                }
+                if (bmp == null) {
+                    c.drawColor(k.bgBottom)
+                    return
+                }
+                render(Canvas(bmp), b.width().toFloat(), b.height().toFloat())
+                synchronized(shared) {
+                    shared[key] = bmp
+                    // nur die zuletzt benutzten Hintergründe behalten (z. B. Hoch- und Querformat)
+                    while (shared.size > 3) shared.remove(shared.keys.first())
+                }
             }
-            render(Canvas(bmp), b.width().toFloat(), b.height().toFloat())
             cache = bmp
         }
         c.drawBitmap(bmp, b.left.toFloat(), b.top.toFloat(), null)
