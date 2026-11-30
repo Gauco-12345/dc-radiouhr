@@ -94,8 +94,11 @@ class NowPlaying(private val a: Activity, private val toggleCb: () -> Unit, priv
                 .addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, "Aus", pi(ACT_STOP, 2)).build())
                 .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken).setShowActionsInCompactView(0, 1))
             if (art != null) b.setLargeIcon(art)
-            nm.notify(ID, b.build())
+            val n = b.build()
+            nm.notify(ID, n)
             shown = true
+            // während der Wiedergabe als Vordergrund-Dienst laufen (gegen Aussetzer im Hintergrund)
+            if (playing) PlaybackService.start(a.applicationContext, n) else PlaybackService.stop(a.applicationContext)
         } catch (_: Exception) { }
     }
 
@@ -104,6 +107,7 @@ class NowPlaying(private val a: Activity, private val toggleCb: () -> Unit, priv
         shown = false
         lastKey = ""
         try {
+            PlaybackService.stop(a.applicationContext)
             nm.cancel(ID)
             session.isActive = false
         } catch (_: Exception) { }
@@ -117,7 +121,8 @@ class NowPlaying(private val a: Activity, private val toggleCb: () -> Unit, priv
 
     companion object {
         private const val CH = "playback"
-        private const val ID = 42
+        const val NOTIF_ID = 42
+        private const val ID = NOTIF_ID
         private const val ACT_TOGGLE = "de.datacreate.radiouhr.TOGGLE"
         private const val ACT_STOP = "de.datacreate.radiouhr.STOP"
     }
