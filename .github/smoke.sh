@@ -27,16 +27,24 @@ sleep 10; shot 14
 adb shell input tap $((W*88/100)) $((H*6/100)); shot 15
 adb shell input keyevent 4; sleep 1
 adb shell input keyevent 4; sleep 1
-adb shell settings put system accelerometer_rotation 0
-adb shell settings put system user_rotation 1
+# Querformat: Gerät wirklich drehen (die App folgt dem Lagesensor)
+adb shell settings put system accelerometer_rotation 1
+adb emu rotate
 sleep 6
-T=$W; W=$H; H=$T
-shot 09
-left; shot 10
-left; shot 11
-left; shot 12
+n=20
+for pg in uhr radio podcast medien wetter; do
+  adb shell am force-stop de.datacreate.radiouhr
+  adb shell am start -n de.datacreate.radiouhr/.MainActivity --es page $pg
+  sleep 9; shot $n; n=$((n+1))
+done
+adb shell am force-stop de.datacreate.radiouhr
+adb shell am start -n de.datacreate.radiouhr/.MainActivity --es page radio
+sleep 9
+adb shell input tap $((H*94/100)) $((W*8/100)); shot 25
+adb shell input keyevent 4; sleep 1
 adb shell am start -n de.datacreate.radiouhr/.SettingsActivity || true
-shot 13
+shot 26
+adb emu rotate; adb emu rotate; adb emu rotate
 adb logcat -d -b crash > crash.txt || true
 adb logcat -d -s AndroidRuntime:E Radiouhr:E > rt.txt || true
 cat crash.txt rt.txt | grep -v "^-----" | head -60 | sed 's/^/::warning::/' || true
