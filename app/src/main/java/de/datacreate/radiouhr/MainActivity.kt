@@ -2964,17 +2964,42 @@ class MainActivity : ScaledActivity() {
             .showFit()
     }
 
+    @Volatile private var rbLastError = ""
+    @Volatile private var rbServers: List<String>? = null
+
+    /** Aktuelle Server des Senderverzeichnisses (wechseln gelegentlich) – per DNS ermitteln, sonst feste Liste. */
+    private fun rbServerList(): List<String> {
+        rbServers?.let { return it }
+        val found = ArrayList<String>()
+        try {
+            for (a in java.net.InetAddress.getAllByName("all.api.radio-browser.info")) {
+                val h = a.canonicalHostName
+                if (h.endsWith("radio-browser.info")) found.add("https://$h")
+            }
+        } catch (_: Exception) { }
+        val fixed = listOf("https://de1.api.radio-browser.info", "https://de2.api.radio-browser.info",
+            "https://fi1.api.radio-browser.info", "https://nl1.api.radio-browser.info", "https://at1.api.radio-browser.info",
+            "https://all.api.radio-browser.info")
+        val l = (found.shuffled() + fixed).distinct()
+        rbServers = l
+        return l
+    }
+
     private fun radioBrowser(path: String): JSONArray? {
-        val servers = listOf(
-            "https://de1.api.radio-browser.info",
-            "https://fi1.api.radio-browser.info",
-            "https://de2.api.radio-browser.info"
-        )
-        for (srv in servers) {
+        val errs = ArrayList<String>()
+        for (srv in rbServerList()) {
             try {
-                return JSONArray(httpGet(srv + path))
-            } catch (_: Exception) { }
+                val r = JSONArray(httpGet(srv + path))
+                // funktionierenden Server nach vorne
+                rbServers = listOf(srv) + (rbServers ?: emptyList()).filter { it != srv }
+                rbLastError = ""
+                return r
+            } catch (e: Exception) {
+                errs.add(srv.removePrefix("https://").substringBefore('.') + ": " + (e.message ?: e.javaClass.simpleName).take(60))
+            }
         }
+        rbServers = null
+        rbLastError = errs.take(3).joinToString("\n")
         return null
     }
 
@@ -2985,7 +3010,11 @@ class MainActivity : ScaledActivity() {
             val result = radioBrowser("/json/stations/search?name=$enc&limit=40&hidebroken=true&order=clickcount&reverse=true")
             main.post {
                 if (result == null) {
-                    toast("Sendersuche nicht erreichbar")
+                    AlertDialog.Builder(this, dlgTheme)
+                        .setTitle("Sendersuche nicht erreichbar")
+                        .setMessage("Das Senderverzeichnis antwortet nicht.\n\n$rbLastError\n\nIst das Gerät online und stimmen Datum und Uhrzeit?")
+                        .setPositiveButton("OK", null)
+                        .showFit()
                     return@post
                 }
                 val found = mutableListOf<Station>()

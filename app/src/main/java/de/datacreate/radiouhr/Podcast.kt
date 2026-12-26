@@ -193,6 +193,7 @@ object Podcast {
 
     /** Podcasts suchen – deutsche bevorzugt (fyyd.de, deutsches Verzeichnis, plus Apple, deutsche zuerst). */
     fun search(term: String): List<Pod> {
+        var fyydError = ""
         val de = ArrayList<Pod>()
         val other = ArrayList<Pod>()
         val seen = HashSet<String>()
@@ -208,7 +209,7 @@ object Podcast {
                     o.optString("imgURL").ifEmpty { o.optString("thumbImageURL") })
                 if (o.optString("language").lowercase(Locale.ROOT).startsWith("de")) de.add(pod) else other.add(pod)
             }
-        } catch (_: Exception) { }
+        } catch (e: Exception) { fyydError = e.message ?: e.javaClass.simpleName }
         // 2) Apple (deutscher Store), deutsch klingende nach vorn
         val apple = ArrayList<Pair<Pod, Int>>()
         try {
@@ -223,7 +224,8 @@ object Podcast {
                 apple.add(pod to germanScore(pod.title, pod.author, feed))
             }
         } catch (e: Exception) {
-            if (de.isEmpty() && other.isEmpty()) throw e
+            if (de.isEmpty() && other.isEmpty()) throw java.io.IOException("Apple: ${e.message ?: e.javaClass.simpleName}" +
+                (if (fyydError.isNotEmpty()) "\nfyyd: $fyydError" else ""))
         }
         // Reihenfolge: Apple-Treffer mit deutschen Merkmalen und fyyd-deutsch abwechselnd (beide sind relevant sortiert)
         val appleDe = apple.filter { it.second >= 2 }.map { it.first }
