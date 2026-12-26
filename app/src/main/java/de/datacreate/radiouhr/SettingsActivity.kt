@@ -222,16 +222,19 @@ class SettingsActivity : ScaledActivity() {
     }
 
     private fun spinner(parent: LinearLayout, label: String, options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+        // schmale Bildschirme: Bezeichnung über der Auswahl, damit nichts umbricht
+        val narrow = resources.configuration.screenWidthDp < 420
         val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            orientation = if (narrow) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            gravity = if (narrow) Gravity.START else Gravity.CENTER_VERTICAL
             setPadding(dp(4), dp(6), 0, dp(6))
         }
         row.addView(TextView(this).apply {
             text = label
-            textSize = 16f
-            setTextColor(Color.WHITE)
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            textSize = if (narrow) 14f else 16f
+            setTextColor(if (narrow) Color.LTGRAY else Color.WHITE)
+        }, if (narrow) LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        else LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val sp = Spinner(this)
         sp.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, options)
         sp.setSelection(selected.coerceIn(0, options.size - 1))

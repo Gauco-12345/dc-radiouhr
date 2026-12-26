@@ -769,7 +769,7 @@ class MainActivity : ScaledActivity() {
         main.postDelayed({ showLastCrash() }, 800)
         main.postDelayed({ autoUpdateCheck() }, 20_000L)
         main.postDelayed({ podcastAuto(force = true) }, 30_000L)
-        val sp = prefs.getString("startPage", "uhr") ?: "uhr"
+        val sp = intent?.getStringExtra("page") ?: prefs.getString("startPage", "uhr") ?: "uhr"
         Perf.time("pager.setPages(pages())") { pager.setPages(pages()) }
         if (intent?.action != Alarms.ACTION) main.post { showPage(sp) } else main.post { updateDots() }
     }

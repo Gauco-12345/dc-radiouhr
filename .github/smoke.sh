@@ -13,14 +13,19 @@ left() { adb shell input swipe $((W*85/100)) $((H*45/100)) $((W*15/100)) $((H*45
 right() { adb shell input swipe $((W*15/100)) $((H*45/100)) $((W*85/100)) $((H*45/100)) 250; }
 shot 01
 left; shot 02
-adb shell input tap $((W*88/100)) $((H*5/100)); shot 02b
-adb shell input keyevent 4; sleep 1
 left; shot 03
 left; shot 04
 left; shot 05
 left; shot 06
 right; shot 07
 adb shell input swipe $((W*15/100)) $((H*82/100)) $((W*15/100)) $((H*82/100)) 1200; shot 08
+adb shell input keyevent 4; sleep 1
+# Radio-Seite direkt öffnen und die Suche zeigen
+adb shell am force-stop de.datacreate.radiouhr
+adb shell am start -n de.datacreate.radiouhr/.MainActivity --es page radio
+sleep 10; shot 14
+adb shell input tap $((W*88/100)) $((H*6/100)); shot 15
+adb shell input keyevent 4; sleep 1
 adb shell input keyevent 4; sleep 1
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 1

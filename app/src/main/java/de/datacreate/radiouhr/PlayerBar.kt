@@ -56,7 +56,7 @@ class PlayerBar(private val h: PodcastHost, private val side: Boolean, private v
         view = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(L.bar)
-            if (side) setPadding(dp(10), dp(8), dp(10), dp(18)) else setPadding(dp(14), dp(8), dp(14), dp(18))
+            if (side) setPadding(dp(10), dp(8), dp(10), dp(18)) else setPadding(dp(14), dp(8), dp(14), dp(26))
             isClickable = true
         }
         val top = LinearLayout(a).apply {
