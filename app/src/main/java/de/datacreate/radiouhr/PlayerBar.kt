@@ -105,12 +105,12 @@ class PlayerBar(private val h: PodcastHost, private val side: Boolean, private v
             gravity = Gravity.CENTER
             setPadding(0, dp(6), 0, 0)
         }
-        bBack = round("−15") { h.seekBy(-15_000) }
+        bBack = round("−15") { if (radio) h.radioStep(-1) else h.seekBy(-15_000) }
         bPlay = round("▶", big = true) {
             if (radio) { if (radioPlaying) h.radioStop() else h.radioPlay() } else h.toggle()
             refresh()
         }
-        bFwd = round("+30") { h.seekBy(30_000) }
+        bFwd = round("+30") { if (radio) h.radioStep(1) else h.seekBy(30_000) }
         bSpeed = round("1,0×") {
             val steps = floatArrayOf(0.8f, 1.0f, 1.2f, 1.5f, 1.75f, 2.0f)
             val cur = h.speed()
@@ -193,8 +193,11 @@ class PlayerBar(private val h: PodcastHost, private val side: Boolean, private v
         val wasRadio = radio
         radio = r != null
         if (radio != wasRadio) {
+            // Radio: gleiche Leiste, statt Spulen „vorheriger/nächster Sender“; Zeitbalken und Tempo entfallen
             val v = if (radio) View.GONE else View.VISIBLE
-            for (x in listOf<View>(seek, timesRow, bBack, bFwd, bSpeed)) x.visibility = v
+            for (x in listOf<View>(seek, timesRow, bSpeed)) x.visibility = v
+            bBack.text = if (radio) "◀◀" else "−15"
+            bFwd.text = if (radio) "▶▶" else "+30"
             view.post { fit() }
         }
         if (r != null) {

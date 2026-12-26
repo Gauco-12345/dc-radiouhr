@@ -40,7 +40,7 @@ class WeatherPage(private val a: Activity, private val showBack: Boolean = true,
         scroll.background = BgDrawable(L.k.bg, L.k, a.resources.displayMetrics.density)
         list = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(12), dp(18), dp(40))
+            setPadding(dp(12), 0, dp(12), dp(40))
         }
         scroll.addView(list)
         render()
@@ -85,19 +85,13 @@ class WeatherPage(private val a: Activity, private val showBack: Boolean = true,
     }
 
     private fun section(title: String) {
-        list.addView(t(title.uppercase(Locale.GERMANY), 13f, accent, bold = true).apply {
-            letterSpacing = 0.08f
-            setPadding(0, dp(24), 0, dp(8))
-        })
+        list.addView(PageUi.section(a, L, title))
     }
 
     private fun card(): LinearLayout {
         val c = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                cornerRadius = dp(14).toFloat()
-                setColor(L.card)
-            }
+            background = PageUi.cardBg(a, L.card)
             setPadding(dp(14), dp(12), dp(14), dp(12))
         }
         list.addView(c, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -186,19 +180,15 @@ class WeatherPage(private val a: Activity, private val showBack: Boolean = true,
     }
 
     private fun renderHead() {
-        val head = LinearLayout(a).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        if (showBack) head.addView(t("‹", 30f).apply {
-            setPadding(0, 0, dp(14), 0)
-            setOnClickListener { onBack() }
-        })
         val place = prefs.getString("wxPlaceName", null) ?: prefs.getString("placeName", "Todtnau") ?: ""
-        head.addView(t("Wetter · $place", 22f, light = true))
-        list.addView(head)
+        val hd = PageUi.header(a, L, "Wetter · $place", onBack = { onBack() })
+        hd.showBack(showBack)
+        hd.view.setPadding(0, dp(8), 0, 0)
+        list.addView(hd.view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            leftMargin = -dp(4)
+        })
         val wt = prefs.getLong("wxTime", 0L)
-        if (wt > 0) list.addView(t("Stand " + SimpleDateFormat("HH:mm", Locale.GERMANY).format(Date(wt)), 12f, sub))
+        if (wt > 0) list.addView(t("Stand " + SimpleDateFormat("HH:mm", Locale.GERMANY).format(Date(wt)), 12f, sub).apply { setPadding(dp(6), 0, 0, 0) })
 
     }
 

@@ -133,6 +133,13 @@ class MainActivity : ScaledActivity() {
     private val podHost = object : PodcastHost {
         override fun skin(): Skin = this@MainActivity.skin
         override fun radioPlay() = playCurrent()
+        override fun radioStep(d: Int) {
+            if (stations.isEmpty()) return
+            val base = if (extStation != null) (if (d > 0) -1 else 0) else current
+            extStation = null
+            current = ((base + d) % stations.size + stations.size) % stations.size
+            playCurrent()
+        }
         override fun radioNow(idle: Boolean): RadioNow? {
             if (pcMode || videoMode || (!wantPlaying && !idle)) return null
             val st = curStation() ?: return null
@@ -742,7 +749,10 @@ class MainActivity : ScaledActivity() {
         weatherBox.setOnClickListener { startActivity(Intent(this, WeatherActivity::class.java)) }
         tvTemp.setOnClickListener { startActivity(Intent(this, WeatherActivity::class.java)) }
         btnAdd = findViewById(R.id.btnAdd)
-        btnAdd.setOnClickListener { showStations() }
+        btnAdd.setOnClickListener {
+            // Sender hinzufügen = Suche auf der Radio-Seite (überall dieselbe Suche)
+            if ("radio" in pages()) { showPage("radio", 1); main.postDelayed({ if (radioBuilt) radioSearchOpen() }, 350) } else showStations()
+        }
         clockPanel.setOnClickListener { setNight(!night) }
         root.setOnClickListener { if (night) setNight(false) }
 
@@ -852,7 +862,8 @@ class MainActivity : ScaledActivity() {
         val p = podPanel
         val m = medPanel
         if (videoBox != null) closeVideo()
-        else if (pid == "wetter" || pid == "radio") { }
+        else if (pid == "radio") { radioBack() }
+        else if (pid == "wetter") { }
         else if (pid == "medien" && m != null) m.back()
         else if (pid == "podcast" && p != null) p.back() else {
             @Suppress("DEPRECATION")
@@ -2484,17 +2495,10 @@ class MainActivity : ScaledActivity() {
         val land = isLand()
         val L = Look(skin)
         c.background = BgDrawable(skin.bg, skin, resources.displayMetrics.density)
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12).toInt(), dp(8).toInt(), dp(12).toInt(), 0)
-        }
-        col.addView(TextView(this).apply {
-            text = "Radio"
-            textSize = 21f
-            setTextColor(L.fg)
-            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-            setPadding(dp(10).toInt(), dp(8).toInt(), 0, dp(8).toInt())
-        })
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val hd = PageUi.header(this, L, "Radio", "Suchen", onAction = { radioSearchOpen() }, onBack = { radioBack() })
+        radioHead = hd
+        col.addView(hd.view)
         catStrip = android.widget.HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -2502,17 +2506,20 @@ class MainActivity : ScaledActivity() {
         catStripRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         catStrip.addView(catStripRow)
         col.addView(catStrip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = dp(6).toInt()
+            setMargins(dp(12).toInt(), dp(2).toInt(), dp(12).toInt(), dp(6).toInt())
         })
-        catBox = android.widget.ScrollView(this).apply { isVerticalScrollBarEnabled = false; clipToPadding = false
-            setPadding(0, 0, 0, dp(12).toInt()) }
-        catList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        catBox = android.widget.ScrollView(this)
+        catList = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12).toInt(), dp(4).toInt(), dp(12).toInt(), dp(26).toInt())
+        }
         catBox.addView(catList)
         col.addView(catBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         val bar = PlayerBar(podHost, land, idleRadio = true)
         radioBar2 = bar
         if (land) {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            bar.view.gravity = Gravity.CENTER
             row.addView(bar.view, LinearLayout.LayoutParams(PlayerBar.sideWidth(this), ViewGroup.LayoutParams.MATCH_PARENT))
             row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
             c.addView(row, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -2537,7 +2544,7 @@ class MainActivity : ScaledActivity() {
 
     private fun pill(text: String, selected: Boolean, onClick: () -> Unit, onLong: (() -> Unit)? = null) = TextView(this).apply {
         this.text = text
-        textSize = fsp(14f)
+        textSize = 14f
         gravity = Gravity.CENTER
         setSingleLine(true)
         val ph = dp(14).toInt()
@@ -2717,20 +2724,82 @@ class MainActivity : ScaledActivity() {
     private val catRebuild = Runnable { buildCatList() }
     private fun buildCatListSoon() { main.removeCallbacks(catRebuild); main.postDelayed(catRebuild, 300) }
 
-    private fun catRow(s: Station, own: Boolean, cat: String): View {
+    private var radioHead: PageUi.Header? = null
+    /** null = keine Suche, "" = Eingabe, sonst Suchbegriff mit Treffern. */
+    private var radioSearch: String? = null
+    private var radioResults: List<Station>? = null
+    private var radioSearching = false
+
+    private fun radioSearchOpen() {
+        radioSearch = radioSearch ?: ""
+        catBox.scrollTo(0, 0)
+        buildCatList()
+    }
+
+    /** Zurück innerhalb der Radio-Seite; false, wenn es nichts zurückzugehen gibt. */
+    private fun radioBack(): Boolean {
+        if (radioSearch == null) return false
+        radioSearch = if (radioSearch!!.isNotEmpty()) "" else null
+        radioResults = null
+        buildCatList()
+        return true
+    }
+
+    private fun radioSearchRun(q: String) {
+        radioSearch = q
+        radioSearching = true
+        radioResults = null
+        catBox.scrollTo(0, 0)
+        buildCatList()
+        if (q.startsWith("http")) {
+            // eigene Stream-Adresse
+            val name = try { java.net.URL(q).host.removePrefix("www.") } catch (_: Exception) { q }
+            radioSearching = false
+            radioResults = listOf(Station(name, q, "-"))
+            buildCatList()
+            return
+        }
+        val enc = URLEncoder.encode(q, "UTF-8")
+        io.execute {
+            val result = radioBrowser("/json/stations/search?name=$enc&limit=60&hidebroken=true&order=clickcount&reverse=true")
+            val found = ArrayList<Station>()
+            if (result != null) {
+                val seen = HashSet<String>()
+                val de = ArrayList<Station>()
+                val other = ArrayList<Station>()
+                for (i in 0 until result.length()) {
+                    val o = result.getJSONObject(i)
+                    val url = o.optString("url_resolved").ifEmpty { o.optString("url") }
+                    val name = o.optString("name").trim()
+                    if (url.isEmpty() || name.isEmpty() || !seen.add(url)) continue
+                    val st = Station(name, url, o.optString("favicon").ifEmpty { "-" })
+                    // deutsche Sender zuerst – wie bei der Podcast-Suche
+                    if (o.optString("countrycode").equals("DE", true)) de.add(st) else other.add(st)
+                }
+                found.addAll(de); found.addAll(other)
+            }
+            main.post {
+                if (radioSearch != q) return@post
+                radioSearching = false
+                radioResults = if (result == null) null else found
+                buildCatList()
+            }
+        }
+    }
+
+    private fun catRow(s: Station, own: Boolean, cat: String, search: Boolean = false): View {
         val playing = wantPlaying && !pcMode && curStation()?.url == s.url
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            val p = dp(6).toInt()
-            setPadding(p, p / 2, p, p / 2)
-            background = GradientDrawable().apply {
-                cornerRadius = dp(1) * minOf(skin.corner, 14f)
-                setColor(if (playing) Color.argb(70, Color.red(skin.accent), Color.green(skin.accent), Color.blue(skin.accent))
-                else Color.argb(18, Color.red(skin.fg), Color.green(skin.fg), Color.blue(skin.fg)))
+            setPadding(dp(10).toInt(), dp(6).toInt(), dp(10).toInt(), dp(6).toInt())
+            val lk = Look(skin)
+            background = PageUi.cardBg(this@MainActivity, lk.card).apply {
+                if (playing) setStroke((resources.displayMetrics.density * 2).toInt(), skin.accent)
             }
             setOnClickListener { if (playing) stopRadio() else playStation(s) }
             setOnLongClickListener {
+                if (search) { chooseCats(s); return@setOnLongClickListener true }
                 if (cat == RadioCats.FAV) { favMenu(stations.indexOfFirst { it.url == s.url }); return@setOnLongClickListener true }
                 val items = ArrayList<Pair<String, () -> Unit>>()
                 if (own) {
@@ -2751,67 +2820,100 @@ class MainActivity : ScaledActivity() {
             }
         }
         ensureIcon(s)
-        val logo = fdp(40)
-        row.addView(logoView(s, logo), LinearLayout.LayoutParams(logo, logo).apply { rightMargin = dp(10).toInt() })
+        val logo = dp(44).toInt()
+        row.addView(logoView(s, logo), LinearLayout.LayoutParams(logo, logo).apply { rightMargin = dp(12).toInt() })
         row.addView(TextView(this).apply {
             text = s.name
-            textSize = fsp(16f)
+            textSize = 15f
             setTextColor(skin.fg)
-            typeface = Typeface.create(skin.textFamily, if (playing) Typeface.BOLD else Typeface.NORMAL)
+            typeface = if (playing) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             setSingleLine(true)
             ellipsize = TextUtils.TruncateAt.END
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        if (!own) row.addView(TextView(this).apply {
+        if (!own && cat != RadioCats.FAV) row.addView(TextView(this).apply {
             text = "＋"
-            textSize = fsp(20f)
+            textSize = 20f
             gravity = Gravity.CENTER
             setTextColor(skin.fg)
             setPadding(dp(10).toInt(), 0, dp(6).toInt(), 0)
             setOnClickListener { addToCat(cat, s); toast("In „${RadioCats.cats(prefs).firstOrNull { it.id == cat }?.name}“ aufgenommen") }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, fdp(44)))
-        row.addView(adDot(s), LinearLayout.LayoutParams(fdp(26), fdp(26)).apply { leftMargin = dp(6).toInt() })
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44).toInt()))
+        row.addView(adDot(s), LinearLayout.LayoutParams(dp(26).toInt(), dp(26).toInt()).apply { leftMargin = dp(6).toInt() })
         val fav = isFav(s)
         row.addView(TextView(this).apply {
             text = if (fav) "★" else "☆"
-            textSize = fsp(22f)
+            textSize = 22f
             gravity = Gravity.CENTER
             setTextColor(if (fav) skin.accent else skin.fg)
             setPadding(dp(10).toInt(), 0, dp(4).toInt(), 0)
             setOnClickListener { toggleFav(s); buildCatList() }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, fdp(44)))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44).toInt()))
         return row
     }
 
-    private fun catHead(t: String) = TextView(this).apply {
-        text = t
-        textSize = fsp(12f)
-        setTextColor(skin.accent)
-        setPadding(dp(4).toInt(), dp(12).toInt(), 0, dp(4).toInt())
-    }
+    private fun catHead(t: String) = PageUi.section(this, Look(skin), t)
 
     /** Liste der gewählten Kategorie: eigene Sender, darunter Top-Sender als Vorschläge. */
     private fun buildCatList() {
         if (!::catList.isInitialized || !catListMode()) return
         val cat = RadioCats.cats(prefs).firstOrNull { it.id == radioCat } ?: return
+        val lk = Look(skin)
         val y = catBox.scrollY
         catList.removeAllViews()
-        val lp = { LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, fdp(52)).apply { setMargins(0, dp(2).toInt(), 0, dp(2).toInt()) } }
+        val lp = { LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(0, dp(4).toInt(), 0, dp(4).toInt()) } }
+        val searching = radioSearch != null
+        radioHead?.showBack(searching)
+        radioHead?.title?.text = when { !searching -> "Radio"; radioSearch!!.isEmpty() -> "Sender suchen"; else -> "„$radioSearch“" }
+        catStrip.visibility = vis(!searching)
+        if (searching) {
+            val et = EditText(this).apply {
+                hint = "Name, Ort oder Stream-Adresse"
+                setText(radioSearch)
+                setSingleLine(true)
+                setTextColor(lk.fg)
+                setHintTextColor(lk.sub)
+                imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+            }
+            val go = {
+                val q = et.text.toString().trim()
+                if (q.isNotEmpty()) {
+                    (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(et.windowToken, 0)
+                    radioSearchRun(q)
+                }
+            }
+            et.setOnEditorActionListener { _, id, _ -> if (id == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) { go(); true } else false }
+            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            r.addView(et, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            r.addView(PageUi.textButton(this, lk, "Los", 16f) { go() })
+            catList.addView(r)
+            val res = radioResults
+            when {
+                radioSearch!!.isEmpty() -> {
+                    catList.addView(PageUi.hint(this, lk, "Gesucht wird im freien Senderverzeichnis – z. B. „SWR4“, „Antenne“ oder „Jazz“.\n\nAntippen spielt den Sender, ＋ nimmt ihn in „${cat.name}“ auf, ☆ in die Favoriten.\n\nStatt eines Namens kannst du auch die Stream-Adresse (http…) eines Senders einfügen."))
+                    et.requestFocus()
+                }
+                radioSearching -> catList.addView(PageUi.hint(this, lk, "Suche …"))
+                res == null -> catList.addView(PageUi.hint(this, lk, "Sendersuche nicht erreichbar.\n\n$rbLastError\n\nIst das Gerät online und stimmen Datum und Uhrzeit?"))
+                res.isEmpty() -> catList.addView(PageUi.hint(this, lk, "Nichts gefunden."))
+                else -> {
+                    catList.addView(catHead("Sender"))
+                    val ownUrls = (if (cat.id == RadioCats.FAV) stations else RadioCats.stations(prefs, cat.id)).map { it.url }.toSet()
+                    for (st in res) catList.addView(catRow(st, st.url in ownUrls && cat.id != RadioCats.FAV, cat.id, search = true), lp())
+                }
+            }
+            catBox.post { catBox.scrollTo(0, y) }
+            return
+        }
         val own = if (cat.id == RadioCats.FAV) stations.toMutableList() else RadioCats.stations(prefs, cat.id)
         for (s in own) catList.addView(catRow(s, true, cat.id), lp())
-        if (own.isEmpty()) catList.addView(TextView(this).apply {
-            text = if (cat.id == RadioCats.FAV) "Noch keine Favoriten. Wähle oben eine Kategorie und tippe bei einem Sender auf ☆ – oder suche einen Sender."
-                else "Noch keine eigenen Sender in „${cat.name}“. Tippe unten auf ＋ bei einem Vorschlag, auf ☆ für die Favoriten – oder suche einen Sender."
-            textSize = fsp(13f)
-            setTextColor(skin.sub)
-            setPadding(dp(4).toInt(), dp(6).toInt(), dp(4).toInt(), dp(6).toInt())
-        })
-        catList.addView(pill("🔍  Sender suchen", false, onClick = { askSearch() }), LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6).toInt() })
+        if (own.isEmpty()) catList.addView(PageUi.hint(this, lk,
+            if (cat.id == RadioCats.FAV) "Noch keine Favoriten.\nOben auf „Suchen“ tippen – oder eine Kategorie wählen und bei einem Sender auf ☆ tippen."
+            else "Noch keine eigenen Sender in „${cat.name}“.\nTippe bei einem Vorschlag auf ＋, auf ☆ für die Favoriten – oder oben auf „Suchen“."))
         if (cat.tags.isNotBlank()) {
-            catList.addView(catHead("VORSCHLÄGE · TOP-SENDER " + cat.name.uppercase(Locale.GERMANY)))
+            catList.addView(catHead("Vorschläge · Top-Sender " + cat.name))
             val sug = catSugg[cat.id]
             if (sug == null) {
-                catList.addView(TextView(this).apply { text = "Lade …"; setTextColor(skin.sub); textSize = fsp(13f) })
+                catList.addView(PageUi.hint(this, lk, "Lade …"))
                 if (catLoading.add("s" + cat.id)) io.execute {
                     val l = try { RadioCats.suggestions(this, cat) { radioBrowser(it) } } catch (_: Exception) { emptyList() }
                     main.post { catSugg[cat.id] = l; catLoading.remove("s" + cat.id); buildCatList() }
@@ -2819,7 +2921,7 @@ class MainActivity : ScaledActivity() {
             } else {
                 val ownUrls = own.map { it.url }.toSet()
                 val rest = sug.filter { it.url !in ownUrls }.sortedBy { if (adState(it) == 1) 1 else 0 }
-                if (rest.isEmpty()) catList.addView(TextView(this).apply { text = if (sug.isEmpty()) "Keine Vorschläge gefunden." else "Alle Vorschläge sind schon drin."; setTextColor(skin.sub); textSize = fsp(13f) })
+                if (rest.isEmpty()) catList.addView(PageUi.hint(this, lk, if (sug.isEmpty()) "Keine Vorschläge gefunden." else "Alle Vorschläge sind schon drin."))
                 for (s in rest) catList.addView(catRow(s, false, cat.id), lp())
             }
         }

@@ -33,6 +33,8 @@ interface PodcastHost {
     fun radioNow(idle: Boolean = false): RadioNow?
     fun radioStop()
     fun radioPlay()
+    /** Vorheriger (-1) / nächster (+1) Favoriten-Sender. */
+    fun radioStep(d: Int)
     val activity: Activity
     val prefs: SharedPreferences
     fun io(r: () -> Unit)
@@ -70,10 +72,11 @@ class PodcastPanel(private val h: PodcastHost, private val media: Boolean = fals
     private var pbar: PlayerBar? = null
     private var backBtn: TextView? = null
 
+    private var header: PageUi.Header? = null
+
     private fun updateBack() {
         val top = if (media) viewer == null && (screen != "media" || mediaTop()) else screen == "home" && !editSubs
-        backBtn?.visibility = if (top) View.GONE else View.VISIBLE
-        title.setPadding(if (top) dp(10) else 0, 0, 0, 0)
+        header?.showBack(!top)
     }
     private var land = false
     private var screen = "home"
@@ -134,30 +137,17 @@ class PodcastPanel(private val h: PodcastHost, private val media: Boolean = fals
             background = BgDrawable(L.k.bg, L.k, d)
             isClickable = true
         }
-        // Kopf
-        val head = LinearLayout(a).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(8), dp(8), dp(4))
-        }
-        backBtn = btn("‹", 28f) { back() }
-        head.addView(backBtn)
-        title = TextView(a).apply {
-            textSize = 21f
-            setTextColor(fg)
-            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-            setSingleLine(true)
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        head.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        // Zurück-Pfeil nur zeigen, wenn es ein „Zurück“ innerhalb der Seite gibt
+        // Kopf (auf allen Seiten gleich)
+        val hd = PageUi.header(a, L, "", if (media) null else "Suchen", onAction = { showSearch() }, onBack = { back() })
+        header = hd
+        backBtn = hd.back
+        title = hd.title
         title.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(x: CharSequence?, st: Int, c: Int, af: Int) {}
             override fun onTextChanged(x: CharSequence?, st: Int, b: Int, c: Int) {}
             override fun afterTextChanged(x: android.text.Editable?) { title.post { updateBack() } }
         })
-        if (!media) head.addView(btn("Suchen", 15f) { showSearch() })
-        r.addView(head)
+        r.addView(hd.view)
 
         scroll = ScrollView(a)
         list = LinearLayout(a).apply {
@@ -168,7 +158,7 @@ class PodcastPanel(private val h: PodcastHost, private val media: Boolean = fals
         val body = LinearLayout(a).apply { orientation = if (land) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL }
 
         // Player unten (gemeinsame Leiste)
-        val pb = PlayerBar(h, land)
+        val pb = PlayerBar(h, land, idleRadio = true)
         pbar = pb
         val bar = pb.view
         if (land) {
@@ -764,12 +754,7 @@ class PodcastPanel(private val h: PodcastHost, private val media: Boolean = fals
         }
     }
 
-    private fun head(t: String) = TextView(a).apply {
-        text = t
-        textSize = 12f
-        setTextColor(h.accent())
-        setPadding(dp(6), dp(12), 0, dp(4))
-    }
+    private fun head(t: String) = PageUi.section(a, L, t)
 
     private var epBack = "home"
     private var epFilter = ""

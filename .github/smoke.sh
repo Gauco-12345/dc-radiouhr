@@ -13,6 +13,8 @@ left() { adb shell input swipe $((W*85/100)) $((H*45/100)) $((W*15/100)) $((H*45
 right() { adb shell input swipe $((W*15/100)) $((H*45/100)) $((W*85/100)) $((H*45/100)) 250; }
 shot 01
 left; shot 02
+adb shell input tap $((W*88/100)) $((H*5/100)); shot 02b
+adb shell input keyevent 4; sleep 1
 left; shot 03
 left; shot 04
 left; shot 05
