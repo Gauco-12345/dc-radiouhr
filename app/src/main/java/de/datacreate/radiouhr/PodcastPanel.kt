@@ -132,8 +132,9 @@ class PodcastPanel(private val h: PodcastHost, private val media: Boolean = fals
         parked = null
         land = a.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         L = Look(h.skin())
+        // Querformat: Player links über die ganze Höhe, rechts Kopfzeile + Liste (wie auf der Radio-Seite)
         val r = LinearLayout(a).apply {
-            orientation = LinearLayout.VERTICAL
+            orientation = if (land) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             background = BgDrawable(L.k.bg, L.k, d)
             isClickable = true
         }
@@ -147,7 +148,6 @@ class PodcastPanel(private val h: PodcastHost, private val media: Boolean = fals
             override fun onTextChanged(x: CharSequence?, st: Int, b: Int, c: Int) {}
             override fun afterTextChanged(x: android.text.Editable?) { title.post { updateBack() } }
         })
-        r.addView(hd.view)
 
         scroll = ScrollView(a)
         list = LinearLayout(a).apply {
@@ -155,22 +155,22 @@ class PodcastPanel(private val h: PodcastHost, private val media: Boolean = fals
             setPadding(dp(12), dp(4), dp(12), dp(26))
         }
         scroll.addView(list)
-        val body = LinearLayout(a).apply { orientation = if (land) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL }
-
-        // Player unten (gemeinsame Leiste)
+        // Player (gemeinsame Leiste)
         val pb = PlayerBar(h, land, idleRadio = true)
         pbar = pb
         val bar = pb.view
         if (land) {
-            // links 1/3 Steuerung, rechts 2/3 Liste
             bar.gravity = Gravity.CENTER
-            body.addView(bar, LinearLayout.LayoutParams(PlayerBar.sideWidth(a), ViewGroup.LayoutParams.MATCH_PARENT))
-            body.addView(scroll, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            r.addView(bar, LinearLayout.LayoutParams(PlayerBar.sideWidth(a), ViewGroup.LayoutParams.MATCH_PARENT))
+            val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+            col.addView(hd.view)
+            col.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            r.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         } else {
-            body.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-            body.addView(bar)
+            r.addView(hd.view)
+            r.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            r.addView(bar)
         }
-        r.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         frame.addView(r, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         r.isFocusableInTouchMode = true
