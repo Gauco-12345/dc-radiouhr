@@ -44,6 +44,8 @@ object PageUi {
             minimumHeight = dp(c, 50)
         }
         val back = textButton(c, L, "‹", 28f, onBack)
+        back.setPadding(dp(c, 12), 0, dp(c, 12), dp(c, 4))
+        back.includeFontPadding = false
         head.addView(back)
         val title = TextView(c).apply {
             this.text = text
